@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { nanoid } from "nanoid";
 import { simpleGit } from "simple-git";
@@ -41,6 +41,19 @@ export async function acquireWorktree(repo: string, taskId: string): Promise<Wor
 
   // Create a new branch off the repo's current HEAD in an isolated worktree.
   await git.raw(["worktree", "add", "-b", branch, wtPath, "HEAD"]);
+
+  // Best-effort: give the fresh worktree the repo's installed deps so the gate
+  // can run its lint/typecheck/test scripts without a full reinstall. (Warm
+  // pooling that keeps deps per-worktree is later work; may fail on drvfs.)
+  try {
+    const parentModules = join(repoPath, "node_modules");
+    const wtModules = join(wtPath, "node_modules");
+    if (existsSync(parentModules) && !existsSync(wtModules)) {
+      symlinkSync(parentModules, wtModules, "dir");
+    }
+  } catch {
+    /* symlink unsupported here — gate scripts needing deps will fail loudly instead */
+  }
 
   const wt: Worktree = { id, repo, repoPath, path: wtPath, branch, state: "in_use" };
   pool.set(id, wt);

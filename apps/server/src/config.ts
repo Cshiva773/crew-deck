@@ -1,4 +1,12 @@
-import "dotenv/config";
+import { config as loadEnv } from "dotenv";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+// Load the monorepo-root .env regardless of cwd (the server runs from
+// apps/server, but .env lives at the repo root next to .env.example).
+const here = dirname(fileURLToPath(import.meta.url)); // apps/server/src
+loadEnv({ path: resolve(here, "../../../.env") });
+loadEnv(); // also pick up a local ./.env if present
 
 /** Central config, sourced from .env (see .env.example). */
 export const config = {
