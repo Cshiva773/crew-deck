@@ -1,50 +1,81 @@
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { nanoid } from "nanoid";
+import { simpleGit } from "simple-git";
 import { config } from "./config.js";
 
 /**
  * Worktree pool — the "treehouse" model (PLAN.md FR-2, D-8).
- * A reusable pool of git worktrees, one per running task, kept warm
- * (deps/build cache intact) and returned on land rather than destroyed.
+ * Each running task gets its own clean git worktree off the target repo, so
+ * parallel tasks never share a working tree. Real git plumbing via simple-git.
  *
- * SKELETON: acquire/release manage a pool record; the real git plumbing
- * (`git worktree add/remove`, detached HEAD, dirty detection) is wired via
- * simple-git in a later slice. Marked TODO below.
+ * v1: `repo` is a path to a local git repo. Remote-URL clone-on-demand and
+ * warm pooling (keeping worktrees + deps cached across tasks) are later work.
  */
 
 export interface Worktree {
   id: string;
-  repo: string;
-  path: string;
-  branch: string;
-  state: "leased" | "in_use" | "free";
+  repo: string; // as given by the task (path or identifier)
+  repoPath: string; // resolved absolute path to the git repo
+  path: string; // the worktree working directory
+  branch: string; // the task's branch
+  state: "in_use" | "free";
 }
 
 const pool = new Map<string, Worktree>();
 
 mkdirSync(config.worktreeRoot, { recursive: true });
 
-/** Acquire a clean worktree for a task on the given repo. */
+/** Acquire a clean worktree for a task on the given repo (FR-2). */
 export async function acquireWorktree(repo: string, taskId: string): Promise<Worktree> {
-  // TODO: reuse a free warm worktree for this repo if available, else create one:
-  //   git -C <repo> worktree add --detach <path>
+  const repoPath = resolve(repo);
+  const git = simpleGit(repoPath);
+
+  if (!(await git.checkIsRepo())) {
+    throw new Error(`not a git repository: ${repoPath} (task ${taskId})`);
+  }
+
   const id = nanoid(8);
+  const wtPath = resolve(join(config.worktreeRoot, id));
   const branch = `crew-deck/${taskId}`;
-  const wt: Worktree = { id, repo, path: join(config.worktreeRoot, id), state: "in_use", branch };
+
+  // Create a new branch off the repo's current HEAD in an isolated worktree.
+  await git.raw(["worktree", "add", "-b", branch, wtPath, "HEAD"]);
+
+  const wt: Worktree = { id, repo, repoPath, path: wtPath, branch, state: "in_use" };
   pool.set(id, wt);
   return wt;
 }
 
-/** Return a worktree to the pool after a task lands (cleanup) — FR-7. */
+/** Return a worktree after a task lands (cleanup) — FR-7. */
 export async function releaseWorktree(id: string): Promise<void> {
   const wt = pool.get(id);
   if (!wt) return;
-  // TODO: git worktree: reset --hard, clean, delete branch; keep the dir warm in the pool.
-  wt.state = "free";
+  const git = simpleGit(wt.repoPath);
+  try {
+    // TODO (later): warm reuse — reset --hard + clean and keep the dir + deps
+    // in the pool instead of removing, so the next task on this repo starts fast.
+    await git.raw(["worktree", "remove", wt.path, "--force"]);
+    await git.deleteLocalBranch(wt.branch, true).catch(() => {
+      /* branch may be gone if it was merged/renamed — ignore */
+    });
+  } catch {
+    // leave a dangling worktree for prune() to reap rather than throwing during cleanup
+  }
+  pool.delete(id);
 }
 
-/** Remove stale/idle worktrees. */
+/** Remove stale worktree admin records. */
 export async function pruneWorktrees(): Promise<void> {
-  // TODO: prune only stale, clean, merged worktrees (safe pruning).
+  const repoPaths = new Set([...pool.values()].map((w) => w.repoPath));
+  for (const rp of repoPaths) {
+    await simpleGit(rp)
+      .raw(["worktree", "prune"])
+      .catch(() => {});
+  }
+}
+
+/** Introspection for tests / the board. */
+export function listWorktrees(): Worktree[] {
+  return [...pool.values()];
 }
