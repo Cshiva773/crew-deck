@@ -1,0 +1,27 @@
+# deps
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+build/
+*.tsbuildinfo
+
+# env & secrets — never commit
+.env
+.env.local
+*.local
+
+# local data
+*.db
+*.sqlite
+*.sqlite3
+data/
+
+# worktree pool (treehouse) — runtime only
+.crew-deck/worktrees/
+
+# logs / os
+*.log
+.DS_Store
+Thumbs.db

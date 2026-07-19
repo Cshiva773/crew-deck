@@ -1,0 +1,27 @@
+{
+  "name": "@crew-deck/server",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@crew-deck/shared": "workspace:*",
+    "@fastify/cors": "^10.0.0",
+    "better-sqlite3": "^11.3.0",
+    "dotenv": "^16.4.0",
+    "fastify": "^5.0.0",
+    "nanoid": "^5.0.0",
+    "simple-git": "^3.27.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
